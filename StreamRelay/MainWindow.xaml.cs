@@ -29,6 +29,8 @@ public partial class MainWindow : Window
     private bool _isChangingBootStartup;
     private bool _canReadBootTask;
 
+    private bool CanStartRelay => _server is null && !_bootTaskStatus.IsRunning && !_isChangingBootStartup;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -146,6 +148,8 @@ public partial class MainWindow : Window
             await BootStartup.SetEnabledAsync(enabled);
             _isBootEnabled = enabled;
             Status.Text = enabled ? "已建立開機排程，下次開機時會自動轉發。" : "已停用開機自啟動。";
+            if (_server is not null)
+                Status.Text += " 手動轉發持續執行。";
             SyncTrayLoginEntry();
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
@@ -175,11 +179,14 @@ public partial class MainWindow : Window
 
         try
         {
-            _bootTaskStatus = BootStartup.ReadStatus();
-            bool enabled = _bootTaskStatus.IsEnabled;
-            if (enabled != _isBootEnabled && _server is null)
-                Status.Text = enabled ? "已啟用開機排程，轉發由工作排程器管理。" : "開機排程已停用。";
-            _isBootEnabled = enabled;
+            BootTaskStatus status = BootStartup.ReadStatus();
+            if (_server is null && (status.IsEnabled != _isBootEnabled || status.IsRunning != _bootTaskStatus.IsRunning))
+            {
+                Status.Text = status.IsRunning ? "開機排程正在執行轉發。"
+                    : status.IsEnabled ? "已啟用開機自啟動，可手動啟動轉發。" : "開機排程已停用。";
+            }
+            _bootTaskStatus = status;
+            _isBootEnabled = status.IsEnabled;
             _canReadBootTask = true;
         }
         catch (Exception)
@@ -287,7 +294,7 @@ public partial class MainWindow : Window
     private async Task StartRelayAsync()
     {
         RefreshBootStartup();
-        if (_server is not null || _isBootEnabled || _isChangingBootStartup)
+        if (!CanStartRelay)
             return;
 
         RelayServer server = new();
@@ -353,11 +360,11 @@ public partial class MainWindow : Window
 
     private void UpdateControls()
     {
-        bool canEdit = _server is null && !_isBootEnabled && !_isChangingBootStartup;
+        bool canEdit = CanStartRelay && !_isBootEnabled;
         EndpointPanel.IsEnabled = canEdit;
         AddButton.IsEnabled = canEdit;
-        StartButton.IsEnabled = canEdit;
-        StartupBox.IsEnabled = _canReadBootTask && _server is null && !_isChangingBootStartup;
+        StartButton.IsEnabled = CanStartRelay;
+        StartupBox.IsEnabled = _canReadBootTask && !_isStarting && !_isChangingBootStartup;
         StopButton.IsEnabled = _server is not null && !_isStarting;
         foreach (StreamRow row in _rows)
         {

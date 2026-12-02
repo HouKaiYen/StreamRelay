@@ -11,12 +11,13 @@ using Microsoft.Win32;
 
 namespace StreamRelay;
 
-internal readonly record struct BootTaskStatus(bool IsEnabled, bool IsRunning, IPEndPoint? Endpoint);
+internal readonly record struct BootTaskStatus(bool IsEnabled, bool IsRunning, IPEndPoint? Endpoint, int LastResult);
 
 internal static class BootStartup
 {
     public const string EnableArgument = "--enable-boot-startup";
     public const string DisableArgument = "--disable-boot-startup";
+    public const string StopArgument = "--stop-boot-relay";
     public const string TrayLoginArgument = "--tray";
 
     private const string TaskName = "StreamRelay";
@@ -43,7 +44,8 @@ internal static class BootStartup
             return default;
 
         string description = (string?)task.Definition.RegistrationInfo.Description ?? string.Empty;
-        return new BootTaskStatus((bool)task.Enabled, (int)task.State == TaskStateRunning, ReadEndpoint(description));
+        return new BootTaskStatus((bool)task.Enabled, (int)task.State == TaskStateRunning,
+            ReadEndpoint(description), (int)task.LastTaskResult);
     }
 
     private static IPEndPoint? ReadEndpoint(string description)
@@ -51,7 +53,12 @@ internal static class BootStartup
             && IPEndPoint.TryParse(description.AsSpan(EndpointDescriptionPrefix.Length), out IPEndPoint? endpoint)
             ? endpoint : null;
 
-    public static async Task SetEnabledAsync(bool enabled)
+    public static Task SetEnabledAsync(bool enabled) =>
+        RunElevatedAsync(enabled ? EnableArgument : DisableArgument);
+
+    public static Task StopRelayAsync() => RunElevatedAsync(StopArgument);
+
+    private static async Task RunElevatedAsync(string argument)
     {
         ProcessStartInfo startInfo = new(Environment.ProcessPath!)
         {
@@ -59,7 +66,7 @@ internal static class BootStartup
             UseShellExecute = true,
             Verb = "runas",
         };
-        startInfo.ArgumentList.Add(enabled ? EnableArgument : DisableArgument);
+        startInfo.ArgumentList.Add(argument);
 
         using Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("無法啟動管理員設定程序。");
@@ -73,11 +80,13 @@ internal static class BootStartup
             case 3:
                 throw new InvalidOperationException("找不到受支援的 MediaMTX，請重新解壓縮官方可攜版。");
             default:
+                if (argument == StopArgument)
+                    throw new InvalidOperationException("無法停止開機轉發，請確認工作排程器可用。");
                 throw new InvalidOperationException("無法更新開機排程，請確認已授與管理員權限且工作排程器可用。");
         }
     }
 
-    public static int RunElevated(bool enabled)
+    public static int RunElevated(string argument)
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -86,7 +95,20 @@ internal static class BootStartup
         try
         {
             dynamic folder = OpenTaskFolder();
-            return enabled ? Install(folder) : Uninstall(folder);
+            switch (argument)
+            {
+                case EnableArgument:
+                    return Install(folder);
+                case DisableArgument:
+                    return Uninstall(folder);
+                case StopArgument:
+                    dynamic? task = GetTask(folder);
+                    if (task is not null && (int)task.State == TaskStateRunning)
+                        task.Stop(0);
+                    return 0;
+                default:
+                    return 1;
+            }
         }
         catch (Exception)
         {

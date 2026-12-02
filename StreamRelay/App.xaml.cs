@@ -10,9 +10,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args is [BootStartup.EnableArgument] or [BootStartup.DisableArgument])
+        if (e.Args is [BootStartup.EnableArgument or BootStartup.DisableArgument or BootStartup.StopArgument])
         {
-            Shutdown(BootStartup.RunElevated(e.Args[0] == BootStartup.EnableArgument));
+            Shutdown(BootStartup.RunElevated(e.Args[0]));
             return;
         }
 

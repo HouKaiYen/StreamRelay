@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private bool _isBootEnabled;
     private bool _isChangingBootStartup;
     private bool _canReadBootTask;
+    private string? _bootRelayStatus;
 
     private bool CanStartRelay => _server is null && !_bootTaskStatus.IsRunning && !_isChangingBootStartup;
 
@@ -180,14 +181,13 @@ public partial class MainWindow : Window
         try
         {
             BootTaskStatus status = BootStartup.ReadStatus();
-            if (_server is null && (status.IsEnabled != _isBootEnabled || status.IsRunning != _bootTaskStatus.IsRunning))
-            {
-                Status.Text = status.IsRunning ? "開機排程正在執行轉發。"
-                    : status.IsEnabled ? "已啟用開機自啟動，可手動啟動轉發。" : "開機排程已停用。";
-            }
             _bootTaskStatus = status;
             _isBootEnabled = status.IsEnabled;
             _canReadBootTask = true;
+            string? summary = status.IsEnabled || status.IsRunning ? GetBootTrayStatus(status.Endpoint) : null;
+            if (_server is null && summary != _bootRelayStatus)
+                Status.Text = summary ?? "開機排程已停用。";
+            _bootRelayStatus = summary;
         }
         catch (Exception)
         {
@@ -346,7 +346,39 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnStopClick(object sender, RoutedEventArgs e) => StopRelay("轉發已停止。");
+    private async void OnStopClick(object sender, RoutedEventArgs e)
+    {
+        if (_server is not null)
+        {
+            StopRelay("轉發已停止。");
+            return;
+        }
+
+        RefreshBootStartup();
+        if (!_canReadBootTask || !_bootTaskStatus.IsRunning || _isChangingBootStartup)
+            return;
+
+        _isChangingBootStartup = true;
+        UpdateControls();
+        try
+        {
+            await BootStartup.StopRelayAsync();
+            Status.Text = "已要求停止開機轉發。";
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            Status.Text = "已取消管理員授權。";
+        }
+        catch (Exception)
+        {
+            Status.Text = "無法停止開機轉發，請確認管理員授權和工作排程器狀態。";
+        }
+        finally
+        {
+            _isChangingBootStartup = false;
+            RefreshBootStartup();
+        }
+    }
 
     private void StopRelay(string message, bool hasError = false)
     {
@@ -365,7 +397,8 @@ public partial class MainWindow : Window
         AddButton.IsEnabled = canEdit;
         StartButton.IsEnabled = CanStartRelay;
         StartupBox.IsEnabled = _canReadBootTask && !_isStarting && !_isChangingBootStartup;
-        StopButton.IsEnabled = _server is not null && !_isStarting;
+        StopButton.IsEnabled = !_isStarting && !_isChangingBootStartup
+            && (_server is not null || (_canReadBootTask && _bootTaskStatus.IsRunning));
         foreach (StreamRow row in _rows)
         {
             row.Source.IsReadOnly = !canEdit;
@@ -395,7 +428,7 @@ public partial class MainWindow : Window
             IPEndPoint? endpoint = _bootTaskStatus.Endpoint;
             addressLabel = endpoint is null ? "本機設定端點" : addressLabel;
             address = endpoint?.ToString() ?? address;
-            status = GetBootTrayStatus(endpoint);
+            status = _canReadBootTask ? _bootRelayStatus ?? "開機排程未執行" : "排程狀態未知";
         }
         else if (_server is not null)
         {
@@ -413,17 +446,17 @@ public partial class MainWindow : Window
 
     private string GetBootTrayStatus(IPEndPoint? endpoint)
     {
-        if (!_canReadBootTask)
-            return "排程狀態未知";
         if (!_bootTaskStatus.IsRunning)
-            return "開機排程未執行";
+            return _bootTaskStatus.LastResult is 0 or 0x41303
+                ? "開機排程未執行，可手動啟動轉發。"
+                : $"開機排程未執行（結果 0x{_bootTaskStatus.LastResult:X8}），可手動啟動轉發。";
         if (endpoint is null)
             return "開機排程執行中";
 
         try
         {
             return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Contains(endpoint)
-                ? "轉發中（開機）" : "等待監聽";
+                ? "轉發中（開機）" : "開機排程執行中，RTSP 連接埠尚未監聽。";
         }
         catch (NetworkInformationException)
         {

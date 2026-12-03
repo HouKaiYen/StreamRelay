@@ -170,20 +170,17 @@ internal static class BootStartup
                 File.Move(stagedExecutable, executable, overwrite: true);
                 File.Move(stagedConfig, config, overwrite: true);
                 string account = new SecurityIdentifier(LocalServiceSid).Translate(typeof(NTAccount)).Value;
-                if (!string.IsNullOrEmpty(settings.FirewallClientIp))
+                try
                 {
-                    try
-                    {
-                        File.WriteAllText(FirewallMarker, "");
-                        FirewallPolicy().Rules.Add(CreateFirewallRule(settings, executable));
-                    }
-                    catch
-                    {
-                        File.Delete(FirewallMarker);
-                        File.Delete(config);
-                        File.Delete(executable);
-                        return 4;
-                    }
+                    File.WriteAllText(FirewallMarker, "");
+                    FirewallPolicy().Rules.Add(CreateFirewallRule(settings, executable));
+                }
+                catch
+                {
+                    File.Delete(FirewallMarker);
+                    File.Delete(config);
+                    File.Delete(executable);
+                    return 4;
                 }
                 folder.RegisterTask(TaskName, CreateTaskXml(executable, config, settings.Address), TaskCreateOrUpdate,
                     account, null, TaskLogonServiceAccount, TaskPermissions);
@@ -239,7 +236,7 @@ internal static class BootStartup
         if (!IPAddress.TryParse(client, out IPAddress? ip) || client.Contains('%')
             || (!client.Contains(':') && ip.ToString() != client)
             || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
-            throw new InvalidOperationException("請填入單一播放器來源 IP，或留白以沿用現有防火牆設定。");
+            throw new InvalidOperationException("請填入單一播放器來源 IP，或留白以允許任何來源 IP。");
     }
 
     private static dynamic FirewallPolicy() =>
@@ -248,7 +245,8 @@ internal static class BootStartup
     internal static object CreateFirewallRule(RelaySettings settings, string executable)
     {
         ValidateFirewallClient(settings.FirewallClientIp);
-        string remote = IPAddress.Parse(settings.FirewallClientIp).ToString();
+        string remote = string.IsNullOrEmpty(settings.FirewallClientIp)
+            ? "*" : IPAddress.Parse(settings.FirewallClientIp).ToString();
         dynamic rule = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule", throwOnError: true)!)!;
         rule.Name = FirewallRuleName;
         rule.ApplicationName = executable;

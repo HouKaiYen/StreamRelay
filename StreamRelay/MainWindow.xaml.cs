@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -20,6 +21,7 @@ public partial class MainWindow : Window
     private readonly Forms.ToolStripLabel _trayEndpoint = new();
     private readonly Forms.ToolStripLabel _trayStatus = new();
     private readonly DispatcherTimer _trayRefresh = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer _settingsSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private RelayServer? _server;
     private BootTaskStatus _bootTaskStatus;
     private bool _isStarting;
@@ -29,12 +31,19 @@ public partial class MainWindow : Window
     private bool _isChangingBootStartup;
     private bool _canReadBootTask;
     private string? _bootRelayStatus;
+    private bool _settingsLoaded;
+    private bool _settingsDirty;
 
     private bool CanStartRelay => _server is null && !_bootTaskStatus.IsRunning && !_isChangingBootStartup;
 
     public MainWindow()
     {
         InitializeComponent();
+        string? version = typeof(MainWindow).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2)[0];
+        if (!string.IsNullOrEmpty(version))
+            Title = $"StreamRelay v{version}";
+
         PortableSettingsPathBox.Text = RelaySettings.SettingsPath;
         BootSettingsPathBox.Text = BootStartup.ConfigurationPath;
         UsernameBox.Text = RelaySettings.DefaultCredential;
@@ -43,11 +52,7 @@ public partial class MainWindow : Window
         menu.Items.AddRange([_trayEndpoint, _trayStatus, new Forms.ToolStripSeparator()]);
         menu.Opening += (_, _) => RefreshBootStartup();
         menu.Items.Add("開啟 StreamRelay", null, (_, _) => ShowFromTray());
-        menu.Items.Add("結束 StreamRelay", null, (_, _) =>
-        {
-            _isExiting = true;
-            Application.Current.Shutdown();
-        });
+        menu.Items.Add("結束 StreamRelay", null, async (_, _) => await ExitFromTrayAsync());
         using Stream iconStream = Application.GetResourceStream(
             new Uri("/StreamRelay;component/Assets/StreamRelay.ico", UriKind.Relative)).Stream;
         using System.Drawing.Icon resourceIcon = new(iconStream, Forms.SystemInformation.SmallIconSize);
@@ -81,6 +86,8 @@ public partial class MainWindow : Window
         if (_rows.Count == 0)
             AddRow();
 
+        _settingsSave.Tick += (_, _) => SavePendingSettings();
+        _settingsLoaded = true;
         RefreshBootStartup();
         Activated += (_, _) => RefreshBootStartup();
         _trayRefresh.Tick += (_, _) => RefreshBootStartup();
@@ -90,6 +97,7 @@ public partial class MainWindow : Window
     internal void ReleaseResources()
     {
         _isExiting = true;
+        SavePendingSettings();
         _trayRefresh.Stop();
         _server?.Dispose();
         _tray.Visible = false;
@@ -111,6 +119,22 @@ public partial class MainWindow : Window
             ShowFromTray();
     }
 
+    private async Task ExitFromTrayAsync()
+    {
+        if (_isExiting || _isChangingBootStartup)
+            return;
+
+        RefreshBootStartup();
+        if (_bootTaskStatus.IsRunning && !await TryStopBootRelayAsync())
+        {
+            ShowFromTray();
+            return;
+        }
+
+        _isExiting = true;
+        Application.Current.Shutdown();
+    }
+
     internal void SyncTrayLoginEntry()
     {
         if (_canReadBootTask && !BootStartup.TrySetTrayLoginEntry(_isBootEnabled))
@@ -128,6 +152,7 @@ public partial class MainWindow : Window
         if (_isExiting)
             return;
 
+        SavePendingSettings();
         e.Cancel = true;
         Hide();
     }
@@ -234,6 +259,7 @@ public partial class MainWindow : Window
             RowsPanel.Children.Remove(row.Container);
             if (_rows.Count == 0)
                 AddRow();
+            QueueSettingsSave();
         };
         copy.Click += (_, _) =>
         {
@@ -259,6 +285,44 @@ public partial class MainWindow : Window
     {
         RefreshLinks();
         RefreshTrayStatus();
+        QueueSettingsSave();
+    }
+
+    private void QueueSettingsSave()
+    {
+        if (!_settingsLoaded)
+            return;
+
+        _settingsDirty = true;
+        _settingsSave.Stop();
+        _settingsSave.Start();
+    }
+
+    internal void SavePendingSettings()
+    {
+        _settingsSave.Stop();
+        if (!_settingsDirty)
+            return;
+
+        RelaySettings settings = ReadSettings();
+        try
+        {
+            settings.Validate(forStartup: false);
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        try
+        {
+            settings.Save();
+            _settingsDirty = false;
+        }
+        catch (Exception)
+        {
+            Status.Text = "無法儲存設定，請將程式移到可寫入的資料夾。";
+        }
     }
 
     private RelaySettings ReadSettings()
@@ -358,12 +422,18 @@ public partial class MainWindow : Window
         if (!_canReadBootTask || !_bootTaskStatus.IsRunning || _isChangingBootStartup)
             return;
 
+        await TryStopBootRelayAsync();
+    }
+
+    private async Task<bool> TryStopBootRelayAsync()
+    {
         _isChangingBootStartup = true;
         UpdateControls();
         try
         {
             await BootStartup.StopRelayAsync();
             Status.Text = "已要求停止開機轉發。";
+            return true;
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -378,6 +448,8 @@ public partial class MainWindow : Window
             _isChangingBootStartup = false;
             RefreshBootStartup();
         }
+
+        return false;
     }
 
     private void StopRelay(string message, bool hasError = false)

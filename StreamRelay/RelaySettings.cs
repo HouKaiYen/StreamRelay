@@ -32,11 +32,11 @@ internal sealed record RelaySettings(string Ip, int Port, string Username, strin
     public static string HashCredential(string value)
         => "sha256:" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    public void Validate()
+    public void Validate(bool forStartup = true)
     {
         if (!IPAddress.TryParse(Ip, out IPAddress? address)
             || (address.AddressFamily == AddressFamily.InterNetworkV6 && address.ScopeId != 0)
-            || !NetworkInterface.GetAllNetworkInterfaces()
+            || forStartup && !NetworkInterface.GetAllNetworkInterfaces()
                 .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses)
                 .Any(unicast => unicast.Address.Equals(address)))
         {
@@ -51,7 +51,7 @@ internal sealed record RelaySettings(string Ip, int Port, string Username, strin
             throw new InvalidOperationException("請輸入轉發帳號及密碼，兩者皆不可包含冒號或控制字元。");
         }
 
-        if (Streams.Length == 0)
+        if (forStartup && Streams.Length == 0)
             throw new InvalidOperationException("請至少輸入一條來源 RTSP 連結。");
 
         for (int index = 0; index < Streams.Length; index++)

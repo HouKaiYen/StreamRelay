@@ -35,6 +35,11 @@
         <DockPanel Margin="0,0,0,18">
             <CheckBox x:Name="StartupBox" DockPanel.Dock="Right" Content="Windows 開機自啟動"
                       VerticalAlignment="Center" Click="OnStartupClick" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,12,0">
+                <Label Content="開機防火牆允許的播放器 IP" VerticalAlignment="Center" Target="{Binding ElementName=FirewallIpBox}" />
+                <TextBox x:Name="FirewallIpBox" Width="140" VerticalAlignment="Center"
+                         ToolTip="填入 Server 看見的播放器來源 IP；留白沿用現有防火牆設定。" TextChanged="OnEndpointChanged" />
+            </StackPanel>
             <TextBlock Text="RTSP 轉發" FontSize="28" FontWeight="SemiBold" />
         </DockPanel>
 

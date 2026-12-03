@@ -71,6 +71,7 @@ public partial class MainWindow : Window
             if (RelaySettings.Load() is RelaySettings settings)
             {
                 IpBox.Text = settings.Ip;
+                FirewallIpBox.Text = settings.FirewallClientIp;
                 PortBox.Text = settings.Port.ToString();
                 UsernameBox.Text = settings.Username;
                 PasswordBox.Password = settings.Password;
@@ -167,6 +168,7 @@ public partial class MainWindow : Window
             if (enabled)
             {
                 RelaySettings settings = ReadSettings();
+                BootStartup.ValidateFirewallClient(settings.FirewallClientIp);
                 settings.Validate();
                 settings.Save();
             }
@@ -334,7 +336,8 @@ public partial class MainWindow : Window
         RelayStream[] streams = _rows.Select(row => new RelayStream(row.Path, row.Source.Text.Trim()))
             .Where(stream => stream.Source.Length > 0)
             .ToArray();
-        return new RelaySettings(ip, port, UsernameBox.Text.Trim(), PasswordBox.Password, streams);
+        return new RelaySettings(ip, port, UsernameBox.Text.Trim(), PasswordBox.Password, streams)
+            { FirewallClientIp = FirewallIpBox.Text.Trim() };
     }
 
     private void RefreshLinks()
@@ -469,6 +472,7 @@ public partial class MainWindow : Window
         AddButton.IsEnabled = canEdit;
         StartButton.IsEnabled = CanStartRelay;
         StartupBox.IsEnabled = _canReadBootTask && !_isStarting && !_isChangingBootStartup;
+        FirewallIpBox.IsEnabled = StartupBox.IsEnabled && !_isBootEnabled;
         StopButton.IsEnabled = !_isStarting && !_isChangingBootStartup
             && (_server is not null || (_canReadBootTask && _bootTaskStatus.IsRunning));
         foreach (StreamRow row in _rows)

@@ -16,6 +16,8 @@ Windows WPF RTSP 轉發工具。多路來源共用一組本機 IP、TCP 連接�
 
 ## Windows 開機自啟動
 
+若要讓指定播放器連到開機版，可在勾選前填寫「開機防火牆允許的播放器 IP」。跨網路播放時，請填入播放器對外連線時的公網出口 IP。留白會沿用既有規則。啟用時建立的允許規則限定開機版 MediaMTX、設定的本機 IP、TCP 連接埠及單一播放器來源 IP；停用開機自啟動時會移除這條規則。已啟用排程的使用者可先停用，再填寫並重新勾選。
+
 填好來源後，勾選「Windows 開機自啟動」，再以目前的 Windows 管理員帳戶通過 UAC 授權。程式會將 MediaMTX 安裝至 `%ProgramFiles%\StreamRelay Boot`，並註冊 `StreamRelay` 排程。手動轉發期間也可開關此選項。只要開機排程目前未執行，勾選後仍可按「啟動轉發」，立即使用目前設定。
 
 在「工作排程器 → 工作排程器程式庫 → StreamRelay」可查看「啟動時」觸發程序。Windows 開機後，排程會以內建的 Local Service 帳戶在背景啟動 MediaMTX，約延後 30 秒，無須登入 Windows。

@@ -21,6 +21,7 @@ internal static class BootStartup
     public const string TrayLoginArgument = "--tray";
 
     private const string TaskName = "StreamRelay";
+    private const string FirewallRuleName = "StreamRelay Boot - managed RTSP (9efba1bb)";
     private const string LoginRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string TrayLoginName = "StreamRelayTray";
     private const int MaxRunCommandLength = 260;
@@ -79,6 +80,8 @@ internal static class BootStartup
                 throw new InvalidOperationException("無法讀取設定。請使用同一個 Windows 管理員帳戶開啟 StreamRelay 並授權。");
             case 3:
                 throw new InvalidOperationException("找不到受支援的 MediaMTX，請重新解壓縮官方可攜版。");
+            case 4:
+                throw new InvalidOperationException("無法設定開機防火牆規則，請確認播放器 IP 及 Windows 防火牆服務。");
             default:
                 if (argument == StopArgument)
                     throw new InvalidOperationException("無法停止開機轉發，請確認工作排程器可用。");
@@ -125,6 +128,7 @@ internal static class BootStartup
             if (settings is null)
                 return 2;
             settings.Validate();
+            ValidateFirewallClient(settings.FirewallClientIp);
         }
         catch (Exception)
         {
@@ -166,11 +170,27 @@ internal static class BootStartup
                 File.Move(stagedExecutable, executable, overwrite: true);
                 File.Move(stagedConfig, config, overwrite: true);
                 string account = new SecurityIdentifier(LocalServiceSid).Translate(typeof(NTAccount)).Value;
+                if (!string.IsNullOrEmpty(settings.FirewallClientIp))
+                {
+                    try
+                    {
+                        File.WriteAllText(FirewallMarker, "");
+                        FirewallPolicy().Rules.Add(CreateFirewallRule(settings, executable));
+                    }
+                    catch
+                    {
+                        File.Delete(FirewallMarker);
+                        File.Delete(config);
+                        File.Delete(executable);
+                        return 4;
+                    }
+                }
                 folder.RegisterTask(TaskName, CreateTaskXml(executable, config, settings.Address), TaskCreateOrUpdate,
                     account, null, TaskLogonServiceAccount, TaskPermissions);
             }
             catch
             {
+                RemoveManagedFirewallRule();
                 File.Delete(config);
                 File.Delete(executable);
                 throw;
@@ -187,6 +207,8 @@ internal static class BootStartup
 
     private static int Uninstall(dynamic folder)
     {
+        RejectReparsePoint(new DirectoryInfo(InstallDirectory));
+        RemoveManagedFirewallRule();
         dynamic? task = GetTask(folder);
         if (task is not null)
         {
@@ -206,6 +228,47 @@ internal static class BootStartup
         }
 
         return 0;
+    }
+
+    private static string FirewallMarker => Path.Combine(InstallDirectory, "managed-firewall");
+
+    internal static void ValidateFirewallClient(string client)
+    {
+        if (string.IsNullOrEmpty(client))
+            return;
+        if (!IPAddress.TryParse(client, out IPAddress? ip) || client.Contains('%')
+            || (!client.Contains(':') && ip.ToString() != client)
+            || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
+            throw new InvalidOperationException("請填入單一播放器來源 IP，或留白以沿用現有防火牆設定。");
+    }
+
+    private static dynamic FirewallPolicy() =>
+        Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2", throwOnError: true)!)!;
+
+    internal static object CreateFirewallRule(RelaySettings settings, string executable)
+    {
+        ValidateFirewallClient(settings.FirewallClientIp);
+        string remote = IPAddress.Parse(settings.FirewallClientIp).ToString();
+        dynamic rule = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule", throwOnError: true)!)!;
+        rule.Name = FirewallRuleName;
+        rule.ApplicationName = executable;
+        rule.Protocol = (int)System.Net.Sockets.ProtocolType.Tcp;
+        rule.LocalPorts = settings.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        rule.LocalAddresses = settings.Ip;
+        rule.RemoteAddresses = remote;
+        rule.Direction = 1; // NET_FW_RULE_DIR_IN
+        rule.Action = 1; // NET_FW_ACTION_ALLOW
+        rule.EdgeTraversal = false;
+        rule.Enabled = true;
+        return rule;
+    }
+
+    private static void RemoveManagedFirewallRule()
+    {
+        if (!File.Exists(FirewallMarker))
+            return;
+        FirewallPolicy().Rules.Remove(FirewallRuleName);
+        File.Delete(FirewallMarker);
     }
 
     private static void EnsureProtectedDirectory(DirectoryInfo directory)

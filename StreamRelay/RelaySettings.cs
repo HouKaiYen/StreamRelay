@@ -13,6 +13,7 @@ internal sealed record RelayStream(string Path, string Source);
 internal sealed record RelaySettings(string Ip, int Port, string Username, string Password, RelayStream[] Streams)
 {
     public const string DefaultCredential = "admin";
+    public string FirewallClientIp { get; init; } = "";
 
     public static string SettingsPath { get; } = Path.Combine(AppContext.BaseDirectory, "StreamRelay.Data", "settings.dat");
 

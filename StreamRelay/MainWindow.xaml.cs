@@ -236,7 +236,33 @@ public partial class MainWindow : Window
 
         TextBox source = new() { Text = sourceUrl, Margin = new Thickness(0, 0, 6, 0) };
         AutomationProperties.SetName(source, "來源 RTSP 連結");
-        container.Children.Add(source);
+        DockPanel sourcePanel = new();
+        Button preview = new() { Content = "預覽" };
+        DockPanel.SetDock(preview, Dock.Right);
+        sourcePanel.Children.Add(preview);
+        sourcePanel.Children.Add(source);
+        container.Children.Add(sourcePanel);
+        PreviewWindow? previewWindow = null;
+        preview.Click += (_, _) =>
+        {
+            if (!RelaySettings.TryParseSource(source.Text.Trim(), out Uri? address))
+            {
+                Status.Text = "請先輸入有效的來源 RTSP 連結。";
+                source.Focus();
+                return;
+            }
+            if (previewWindow != null && previewWindow.Address.OriginalString == address!.OriginalString)
+            {
+                if (previewWindow.WindowState == WindowState.Minimized)
+                    previewWindow.WindowState = WindowState.Normal;
+                previewWindow.Activate();
+                return;
+            }
+            previewWindow?.Close();
+            previewWindow = new PreviewWindow(address!) { Owner = this };
+            previewWindow.Closed += (_, _) => previewWindow = null;
+            previewWindow.Show();
+        };
 
         DockPanel outputPanel = new() { Margin = new Thickness(6, 0, 0, 0) };
         Grid.SetColumn(outputPanel, 1);
@@ -257,6 +283,7 @@ public partial class MainWindow : Window
         source.TextChanged += OnEndpointChanged;
         remove.Click += (_, _) =>
         {
+            previewWindow?.Close();
             _rows.Remove(row);
             RowsPanel.Children.Remove(row.Container);
             if (_rows.Count == 0)

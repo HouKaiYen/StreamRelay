@@ -15,30 +15,23 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Resource Include="Assets/StreamRelay.ico" />
-    <None Update="relay.yml"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Condition="'$(MediaMtxDirectory)' == ''"
-          Update="MediaMTX/mediamtx.exe;MediaMTX/LICENSE"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Condition="'$(MediaMtxDirectory)' != ''"
-          Include="$(MediaMtxDirectory)/mediamtx.exe;$(MediaMtxDirectory)/LICENSE"
-          Link="MediaMTX/%(Filename)%(Extension)" CopyToPublishDirectory="Always" />
+    <None Update="relay.yml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Condition="'$(MediaMtxDirectory)' == ''" Update="MediaMTX/mediamtx.exe;MediaMTX/LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Condition="'$(MediaMtxDirectory)' != ''" Include="$(MediaMtxDirectory)/mediamtx.exe;$(MediaMtxDirectory)/LICENSE" Link="MediaMTX/%(Filename)%(Extension)" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp.WPF" Version="3.9.4" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
   </ItemGroup>
 
   <Target Name="CopyRuntimeNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
     <ItemGroup>
-      <RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"
-                     Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'"
-                     TargetPath="dotnet-runtime-license.txt" />
-      <RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
-                     Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'"
-                     TargetPath="dotnet-runtime-third-party-notices.txt" />
-      <RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE"
-                     Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'"
-                     TargetPath="dotnet-windows-desktop-license.txt" />
+      <RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" TargetPath="dotnet-runtime-license.txt" />
+      <RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" TargetPath="dotnet-runtime-third-party-notices.txt" />
+      <RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" TargetPath="dotnet-windows-desktop-license.txt" />
     </ItemGroup>
-    <Copy SourceFiles="@(RuntimeNotice)"
-          DestinationFiles="@(RuntimeNotice->'$(PublishDir)Licenses/%(TargetPath)')" />
+    <Copy SourceFiles="@(RuntimeNotice)" DestinationFiles="@(RuntimeNotice->'$(PublishDir)Licenses/%(TargetPath)')" />
   </Target>
 
 </Project>
